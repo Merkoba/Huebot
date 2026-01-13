@@ -25,6 +25,10 @@ module.exports = (App) => {
       }
     }
 
+    if (App.is_protected_admin(low_uname)) {
+      return true
+    }
+
     return false
   }
 
