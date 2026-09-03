@@ -610,6 +610,10 @@ module.exports = (App) => {
     return model.startsWith(`gemini-`)
   }
 
+  App.is_openrouter = (model) => {
+    return model.startsWith(`openrouter/`)
+  }
+
   App.is_url = (value) => {
     return value.startsWith(`https://`) || value.startsWith(`http://`)
   }

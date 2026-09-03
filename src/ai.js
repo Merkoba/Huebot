@@ -3,10 +3,12 @@ module.exports = (App) => {
     App.ai_working = false
     App.openai_started = false
     App.google_started = false
+    App.openrouter_started = false
 
     if (App.db.config.ai_enabled) {
       App.start_openai()
       App.start_google()
+      App.start_openrouter()
     }
   }
 
@@ -41,6 +43,22 @@ module.exports = (App) => {
     App.log(`Google started`)
   }
 
+  App.start_openrouter = () => {
+    let key = process.env.OPENROUTER_API_KEY
+
+    if (!key) {
+      return
+    }
+
+    App.openrouter_client = new App.i.openai({
+      apiKey: process.env.OPENROUTER_API_KEY,
+      baseURL: `https://openrouter.ai/api/v1`,
+    })
+
+    App.openrouter_started = true
+    App.log(`OpenRouter started`)
+  }
+
   App.get_ai_client = (channel) => {
     let model = App.db.config.model
 
@@ -59,6 +77,14 @@ module.exports = (App) => {
       }
 
       return App.google_client
+    }
+    else if (App.is_openrouter(model)) {
+      if (!App.openrouter_started) {
+        App.log(`OpenRouter API Key is missing.`)
+        return
+      }
+
+      return App.openrouter_client
     }
   }
 
@@ -134,8 +160,14 @@ module.exports = (App) => {
       messages.push({role: `user`, content: prompt})
       App.ai_working = true
 
+      let req_model = model
+
+      if (App.is_openrouter(model)) {
+        req_model = model.replace(/^openrouter\//, ``)
+      }
+
       let ans = await client.chat.completions.create({
-        model,
+        model: req_model,
         max_completion_tokens: App.db.config.max_tokens,
         messages,
       })
