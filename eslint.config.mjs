@@ -4,7 +4,7 @@ import pluginJs from "@eslint/js";
 export default [
   pluginJs.configs.recommended,
 
-  {languageOptions: {globals: globals.browser}},
+  {languageOptions: {globals: globals.node, sourceType: "commonjs"}},
 
   {
     rules: {
@@ -79,33 +79,5 @@ export default [
         }
       ]
     },
-    languageOptions: {
-      globals: {
-        App: "readonly",
-        DOM: "readonly",
-        Msg: "readonly",
-        Utilz: "readonly",
-        Croppie: "readonly",
-        Handlebars: "readonly",
-        jdenticon: "readonly",
-        Dropzone: "readonly",
-        io: "readonly",
-        Twitch: "readonly",
-        SC: "readonly",
-        YT: "readonly",
-        onYouTubeIframeAPIReady: "writable",
-        ColorLib: "readonly",
-        NeedContext: "readonly",
-        dateFormat: "readonly",
-        browser: "readonly",
-        module: "readonly",
-        __dirname: "readonly",
-        Buffer: "readonly",
-        AColorPicker: "readonly",
-        require: "readonly",
-        process: "readonly",
-        __filename: "readonly",
-      }
-    }
   }
 ]

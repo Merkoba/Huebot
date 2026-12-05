@@ -37,7 +37,7 @@ module.exports = (App) => {
       public: false,
       exec: (ox) => {
         if (ox.arg.split(` `).length < 2) {
-          App.process_feedback(ox.ctx, ox.data, `Correct format --> .add [name] [url]`)
+          App.process_feedback(ox.ctx, ox.data, `Correct format is --> ${App.prefix}${ox.cmd} [name] [url]`)
           return
         }
 
@@ -180,9 +180,9 @@ module.exports = (App) => {
       },
     },
     sleep: {
-      description: `Wait before executing the next command (ms)`,
+      description: `Wait before executing the next command (ms, only in && chains)`,
       public: false,
-      exec: undefined,
+      exec: (ox) => {},
     },
     suggest: {
       description: `Suggest topics`,
@@ -248,11 +248,6 @@ module.exports = (App) => {
         App.get_random_4chan_post(ox)
       },
     },
-    debug: {
-      description: `Used for dev debugging`,
-      public: false,
-      exec: (ox) => {},
-    },
     inv: {
       description: `Change youtube tv to Invidious version`,
       public: true,
@@ -260,7 +255,7 @@ module.exports = (App) => {
     },
     ai: {
       aliases: [`ia`],
-      description: `Ask something to OpenAI`,
+      description: `Ask something to the AI`,
       public: false,
       no_whisper: true,
       exec: (ox) => {App.ask_ai(ox)},
@@ -276,7 +271,7 @@ module.exports = (App) => {
       exec: (ox) => {App.set_scraper(ox)},
     },
     model: {
-      description: `Change the model for ChatGPT`,
+      description: `Change the AI model`,
       public: false,
       exec: (ox) => {App.set_model(ox)},
     },
@@ -310,8 +305,8 @@ module.exports = (App) => {
       public: false,
       exec: (ox) => {App.set_auto_theme_delay(ox)},
     },
-    aieanbled: {
-      description: `Enable the AI`,
+    aienabled: {
+      description: `Enable or disable the AI`,
       public: false,
       exec: (ox) => {App.set_ai_enabled(ox)},
     },
@@ -369,12 +364,33 @@ module.exports = (App) => {
 
   App.command_list.sort()
 
+  // Max nesting when custom commands expand into more && chains
+  App.max_chain_depth = 3
+
+  // Resolve a command name or alias to its main name
+  App.resolve_command_name = (name) => {
+    if (Object.hasOwn(App.commands, name)) {
+      return name
+    }
+
+    for (let key in App.commands) {
+      let aliases = App.commands[key].aliases
+
+      if (aliases && aliases.includes(name)) {
+        return key
+      }
+    }
+
+    return ``
+  }
+
   // Must Include:
   // data.message
   // data.username
   // data.method
   // Optional:
   // data.callback
+  // data.depth
   App.process_command = (ctx, data) => {
     let allowed = false
     let split = data.message.split(` `)
@@ -393,11 +409,11 @@ module.exports = (App) => {
 
     if (!App.is_admin(data.username)) {
       if (App.db.options.public_commands) {
-        if (App.public_command_list.includes(cmd)) {
+        if (App.public_command_list.includes(App.resolve_command_name(cmd))) {
           allowed = true
         }
         else {
-          let cmd2 = App.db.commands[cmd]
+          let cmd2 = App.get_custom_command(cmd)
 
           if (cmd2) {
             if ((cmd2.type === `image`) || (cmd2.type === `tv`)) {
@@ -426,7 +442,19 @@ module.exports = (App) => {
     }
 
     if (data.message.includes(` && `)) {
-      if (cmd !== `commands`) {
+      if (App.resolve_command_name(cmd) !== `commands`) {
+        let depth = data.depth || 0
+
+        if (depth >= App.max_chain_depth) {
+          App.log(`Command chain too deep`)
+
+          if (data.callback) {
+            return data.callback()
+          }
+
+          return false
+        }
+
         let full_cmd = `${cmd} ${arg}`
         let and_split = full_cmd.split(` && `)
 
@@ -448,7 +476,7 @@ module.exports = (App) => {
               c2 = c.substring(1)
             }
 
-            let acmd = App.db.commands[c2]
+            let acmd = App.get_custom_command(c2)
 
             if (acmd !== undefined) {
               let spc = acmd.url.split(` `)[0]
@@ -486,6 +514,7 @@ module.exports = (App) => {
           ctx.commands_queue[cqid].username = data.username
           ctx.commands_queue[cqid].method = data.method
           ctx.commands_queue[cqid].commands = cmds
+          ctx.commands_queue[cqid].depth = depth + 1
           App.run_commands_queue(ctx, cqid)
 
           if (data.callback) {
@@ -515,18 +544,7 @@ module.exports = (App) => {
       return false
     }
 
-    let command = App.commands[cmd]
-
-    if (!command) {
-      for (let key in App.commands) {
-        if (App.commands[key].aliases) {
-          if (App.commands[key].aliases.includes(cmd)) {
-            command = App.commands[key]
-            break
-          }
-        }
-      }
-    }
+    let command = App.commands[App.resolve_command_name(cmd)]
 
     if (command) {
       if (whisper_check(command)) {
@@ -535,7 +553,7 @@ module.exports = (App) => {
 
       command.exec({ctx, data, arg, cmd})
     }
-    else if (App.db.commands[cmd] !== undefined) {
+    else if (App.get_custom_command(cmd)) {
       App.run_command(ctx, cmd, arg, data)
     }
     else {
@@ -602,6 +620,7 @@ module.exports = (App) => {
       message: cmd,
       username: cq.username,
       method: cq.method,
+      depth: cq.depth,
       callback: () => {
         App.run_commands_queue(ctx, id)
       },
@@ -610,12 +629,14 @@ module.exports = (App) => {
     let p = App.prefix
     let sleep = `${p}sleep`
 
-    if (lc_cmd.startsWith(sleep) || (lc_cmd === sleep)) {
+    if ((lc_cmd === sleep) || lc_cmd.startsWith(`${sleep} `)) {
       let n = parseInt(lc_cmd.replace(`${sleep} `, ``))
 
       if (isNaN(n)) {
         n = 1000
       }
+
+      n = Math.max(0, Math.min(n, 60 * 1000))
 
       setTimeout(() => {
         App.run_commands_queue(ctx, id)

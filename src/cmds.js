@@ -29,6 +29,10 @@ module.exports = (App) => {
       ox.arg = ``
       App.clear_custom_commands(ox)
     }
+    else {
+      // Anything else is a filter for the list
+      App.list_custom_commands(ox)
+    }
   }
 
   App.add_custom_command = (ox) => {
@@ -42,31 +46,39 @@ module.exports = (App) => {
       return false
     }
 
-    if (App.command_list.includes(command_name)) {
-      App.process_feedback(ox.ctx, ox.data, `Command "${command_name}" is reserved.`)
+    if (!App.check_command_name(ox, command_name)) {
       return false
     }
 
-    let testobj = {}
-
-    try {
-      testobj[command_name] = {
-        type: command_type,
-        url: command_url,
-      }
-      App.db.commands[command_name] = {
-        type: command_type,
-        url: command_url,
-      }
-
-      App.save_file(`commands.json`, App.db.commands, (err) => {
-        App.process_feedback(ox.ctx, ox.data, `Command "${command_name}" successfully set.`, true)
-      })
+    App.db.commands[command_name] = {
+      type: command_type,
+      url: command_url,
     }
-    catch (err) {
-      App.process_feedback(ox.ctx, ox.data, `Can't save that command.`)
+
+    App.save_file(`commands.json`, App.db.commands, () => {
+      App.process_feedback(ox.ctx, ox.data, `Command "${command_name}" successfully set.`, true)
+    })
+  }
+
+  // Safe lookup that ignores Object.prototype keys
+  App.get_custom_command = (name) => {
+    if (Object.hasOwn(App.db.commands, name)) {
+      return App.db.commands[name]
+    }
+  }
+
+  App.check_command_name = (ox, name) => {
+    if (App.resolve_command_name(name)) {
+      App.process_feedback(ox.ctx, ox.data, `Command "${name}" is reserved.`)
       return false
     }
+
+    if ((name in {}) || name.startsWith(App.prefix)) {
+      App.process_feedback(ox.ctx, ox.data, `Invalid command name.`)
+      return false
+    }
+
+    return true
   }
 
   App.remove_custom_command = (ox) => {
@@ -75,7 +87,7 @@ module.exports = (App) => {
       return false
     }
 
-    if (App.db.commands[ox.arg] === undefined) {
+    if (!Object.hasOwn(App.db.commands, ox.arg)) {
       App.process_feedback(ox.ctx, ox.data, `Command "${ox.arg}" doesn't exist.`)
       return false
     }
@@ -97,24 +109,26 @@ module.exports = (App) => {
       return false
     }
 
-    if (App.db.commands[old_name] === undefined) {
+    if (!App.get_custom_command(old_name)) {
       App.process_feedback(ox.ctx, ox.data, `Command "${old_name}" doesn't exist.`)
       return false
     }
 
-    try {
-      App.db.commands[new_name] = App.db.commands[old_name]
-
-      delete App.db.commands[old_name]
-
-      App.save_file(`commands.json`, App.db.commands, () => {
-        App.process_feedback(ox.ctx, ox.data, `Command "${old_name}" successfully renamed to "${new_name}".`, true)
-      })
-    }
-    catch (err) {
-      App.process_feedback(ox.ctx, ox.data, `Can't rename that command.`)
+    if (App.get_custom_command(new_name)) {
+      App.process_feedback(ox.ctx, ox.data, `Command "${new_name}" already exists.`)
       return false
     }
+
+    if (!App.check_command_name(ox, new_name)) {
+      return false
+    }
+
+    App.db.commands[new_name] = App.db.commands[old_name]
+    delete App.db.commands[old_name]
+
+    App.save_file(`commands.json`, App.db.commands, () => {
+      App.process_feedback(ox.ctx, ox.data, `Command "${old_name}" successfully renamed to "${new_name}".`, true)
+    })
   }
 
   App.list_custom_commands = (ox) => {
@@ -166,11 +180,13 @@ module.exports = (App) => {
       return false
     }
 
-    if (App.command_list.includes(ox.arg)) {
-      App.process_feedback(ox.ctx, ox.data, `${App.prefix}${ox.arg}: ${App.commands[ox.arg].description}`)
+    let name = App.resolve_command_name(ox.arg)
+
+    if (name) {
+      App.process_feedback(ox.ctx, ox.data, `${App.prefix}${name}: ${App.commands[name].description}`)
     }
     else {
-      let command = App.db.commands[ox.arg]
+      let command = App.get_custom_command(ox.arg)
 
       if (command) {
         App.process_feedback(ox.ctx, ox.data, `"${ox.arg}" is of type "${command.type}" and is set to "${App.safe_replacements(command.url)}".`)
@@ -194,7 +210,11 @@ module.exports = (App) => {
   }
 
   App.run_command = (ctx, cmd, arg, data) => {
-    let command = App.db.commands[cmd]
+    let command = App.get_custom_command(cmd)
+
+    if (!command) {
+      return
+    }
 
     if (command.type === `image`) {
       App.change_media(ctx, {

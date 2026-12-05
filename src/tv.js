@@ -8,12 +8,18 @@ module.exports = (App) => {
   }
 
   App.inv_tv = (ox, comment = ``) => {
+    if (!ox.ctx.current_tv_source) {
+      return
+    }
+
     let ans = App.get_youtube_id(ox.ctx.current_tv_source)
 
     if (ans && (ans[0] === `video`)) {
+      let instance = App.db.config.invidious.replace(/\/+$/, ``)
+
       App.change_media(ox.ctx, {
         type: `tv`,
-        src: `https://inv.nadeko.net/embed/${ans[1]}`,
+        src: `${instance}/embed/${ans[1]}`,
         comment,
       })
     }
@@ -77,7 +83,8 @@ module.exports = (App) => {
   App.get_youtube_stream = async (ctx) => {
     try {
       App.log(`Fetching Youtube...`)
-      let res = await App.i.fetch(`https://www.googleapis.com/youtube/v3/search?videoEmbeddable=true&maxResults=20&type=video&eventType=live&videoCategoryId=20&fields=items(id(videoId))&part=snippet&key=${App.db.config.youtube_client_id}`)
+      let key = encodeURIComponent(App.db.config.youtube_client_id)
+      let res = await App.i.fetch(`https://www.googleapis.com/youtube/v3/search?videoEmbeddable=true&maxResults=20&type=video&eventType=live&videoCategoryId=20&fields=items(id(videoId))&part=snippet&key=${key}`)
       let json = await res.json()
 
       if ((json.items !== undefined) && (json.items.length > 0)) {
@@ -104,7 +111,7 @@ module.exports = (App) => {
       }
     }
     catch (err) {
-      App.log(err)
+      App.log(err.message, `error`)
     }
   }
 

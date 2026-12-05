@@ -21,6 +21,8 @@ module.exports = (App) => {
     ctx.emit_charge = 0
     ctx.q_image_cooldown = 0
     ctx.q_tv_cooldown = 0
+    ctx.image_results = []
+    ctx.image_p = 0
 
     ctx.socket = App.i.io(App.db.config.server_address, {
       reconnection: true,
@@ -72,7 +74,7 @@ module.exports = (App) => {
           }
 
           // OH HAI WOODY
-          if (ctx.greet_pattern.test(data.message)) {
+          if (ctx.greet_pattern && ctx.greet_pattern.test(data.message)) {
             App.send_message(ctx, `hello ${data.username}!`)
           }
 
@@ -177,10 +179,7 @@ module.exports = (App) => {
     if (ctx.emit_queue.length > 0) {
       let obj = ctx.emit_queue[0]
 
-      if (obj !== `first`) {
-        App.do_socket_emit(ctx, obj)
-      }
-
+      App.do_socket_emit(ctx, obj)
       ctx.emit_queue.shift()
 
       ctx.emit_queue_timeout = setTimeout(() => {

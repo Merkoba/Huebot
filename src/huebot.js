@@ -3,6 +3,7 @@ const App = {}
 App.i = {}
 App.i.fs = require(`fs`)
 App.i.path = require(`path`)
+App.i.os = require(`os`)
 App.i.io = require(`socket.io-client`)
 App.i.express = require(`express`)
 App.i.openai = require(`openai`)
@@ -27,6 +28,7 @@ try {
   src_files = App.i.fs.readdirSync(scr_path)
 }
 catch (err) {
+  console.error(err) // eslint-disable-line no-console
   process.exit(1)
 }
 
@@ -49,10 +51,11 @@ const configs_location = `../configs/`
 App.configs_path = App.i.path.normalize(App.i.path.resolve(__dirname, configs_location) + `/`)
 
 // Bot supports launching with a custom config file
-// For instance `node huebot.json goodBot`
+// For instance `node src/huebot.js goodBot`
 // ... would use ./configs/goodBot.json config file
+// A second argument picks the data directory: ./files/<name>/
 // This is to allow multiple instances easily
-// If no argument is passed then it uses default.json
+// If no argument is passed then it uses default.json and ./files/default/
 
 if ((args.length >= 1) && (args[0] !== `default`)) {
   App.config_name = args[0]
@@ -62,7 +65,16 @@ else {
 }
 
 App.log(`Using config file: ${App.config_name}`)
-App.db.config = require(`${App.configs_path}${App.config_name}.json`)
+
+let config_file = `${App.configs_path}${App.config_name}.json`
+
+if (!App.i.fs.existsSync(config_file)) {
+  App.log(`Config file not found: ${config_file}`, `error`)
+  App.log(`Copy configs/default.json to that path and edit it.`, `error`)
+  process.exit(1)
+}
+
+App.db.config = require(config_file)
 App.def_config = require(`${App.configs_path}default.json`)
 
 App.setup_config()
@@ -73,9 +85,8 @@ App.db.permissions = require(`${App.files_path}permissions.json`)
 App.db.themes = require(`${App.files_path}themes.json`)
 App.db.options = require(`${App.files_path}options.json`)
 App.db.queue = require(`${App.files_path}queue.json`)
-App.db.backgrounds = require(`${App.files_path}backgrounds`)
-App.db.reminders = require(`${App.files_path}reminders`)
-App.db.state = require(`${App.files_path}state`)
+App.db.reminders = require(`${App.files_path}reminders.json`)
+App.db.state = require(`${App.files_path}state.json`)
 
 App.config.emit_limit = 10
 App.config.socket_emit_throttle = 10

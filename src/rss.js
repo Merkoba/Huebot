@@ -30,9 +30,9 @@ module.exports = (App) => {
     }
 
     for (let item of App.db.config.rss_urls) {
-      let split = item.split(` `)
+      let split = item.trim().split(/\s+/)
       let url = split[0]
-      let modes = split[1].split(`,`)
+      let modes = (split[1] || `text,link`).split(`,`)
 
       if (!App.db.state.last_rss_urls[url]) {
         App.db.state.last_rss_urls[url] = `none`
@@ -41,6 +41,11 @@ module.exports = (App) => {
       try {
         App.log(`Fetching RSS: ${url}`)
         let feed = await App.i.rss_parser.parseURL(url)
+
+        if (!feed.items || (feed.items.length === 0)) {
+          continue
+        }
+
         let date_1 = feed.items[0].isoDate
 
         if (date_1 && (App.db.state.last_rss_urls[url] !== date_1)) {
@@ -52,10 +57,10 @@ module.exports = (App) => {
                 s += `• `
               }
 
-              s += item.contentSnippet.substring(0, 1000).replace(/\n/g, ` `).trim()
+              s += (item.contentSnippet || item.title || ``).substring(0, 1000).replace(/\n/g, ` `).trim()
             }
 
-            if (modes.includes(`link`)) {
+            if (modes.includes(`link`) && item.link) {
               if (s) {
                 s += ` `
               }

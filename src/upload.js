@@ -1,11 +1,18 @@
 module.exports = (App) => {
-  App.upload_background = (ctx, path) => {
+  App.upload_background = (ctx, path, temporary = false) => {
     let now = Date.now()
-    let file = App.i.fs.readFileSync(path)
-    let stats = App.i.fs.statSync(path)
+    let file
 
-    if (path.startsWith(`/tmp/`)) {
-      App.i.fs.unlinkSync(path)
+    try {
+      file = App.i.fs.readFileSync(path)
+
+      if (temporary) {
+        App.i.fs.unlinkSync(path)
+      }
+    }
+    catch (err) {
+      App.log(err.message, `error`)
+      return
     }
 
     let obj = {}
@@ -15,11 +22,16 @@ module.exports = (App) => {
     obj.args.action = `background_upload`
     obj.args.date = now
     obj.args.name = App.i.path.basename(path)
-    obj.args.size = stats.size
+    obj.args.size = file.length
     obj.args.type = ``
     obj.args.comment = ``
 
     App.file_uploads[now] = obj
+
+    // Don't keep abandoned uploads in memory forever
+    setTimeout(() => {
+      delete App.file_uploads[now]
+    }, 10 * 60 * 1000)
     let slice = App.get_upload_slice(obj, 0, App.config.upload_slice_size)
     App.slice_upload_emit(ctx, obj, slice)
   }
@@ -43,6 +55,10 @@ module.exports = (App) => {
     let slice_end = place + Math.min(slice_size, obj.args.size - place)
     let slice = App.get_upload_slice(obj, place, slice_end)
     App.slice_upload_emit(ctx, obj, slice)
+
+    if (slice_end >= obj.args.size) {
+      delete App.file_uploads[data.date]
+    }
   }
 
   App.get_upload_slice = (obj, start, end) => {

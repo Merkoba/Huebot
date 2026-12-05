@@ -4,6 +4,28 @@ module.exports = (App) => {
     precision: 64,
   })
 
+  // The calc command evaluates user input, so lock down
+  // the functions that could be abused (see mathjs security docs)
+  {
+    let evaluate = App.math.evaluate
+
+    let disabled = [
+      `import`, `createUnit`, `evaluate`, `parse`,
+      `simplify`, `derivative`, `resolve`, `reviver`, `compile`,
+    ]
+
+    let overrides = {}
+
+    for (let name of disabled) {
+      overrides[name] = () => {
+        throw new Error(`Function ${name} is disabled`)
+      }
+    }
+
+    App.math.import(overrides, {override: true})
+    App.math_evaluate = evaluate
+  }
+
   App.is_protected_admin = (uname) => {
     let low_uname = uname.toLowerCase()
 
@@ -99,12 +121,9 @@ module.exports = (App) => {
     return App.i.random_sentence({words: App.get_random_int(1, 8)})
   }
 
+  // Neutralize {{ keyword }} tokens so they are shown instead of replaced
   App.safe_replacements = (s) => {
-    s = s.replace(/\$user\$/g, `[random user]`)
-    s = s.replace(/\$word\$/g, `[random word]`)
-    s = s.replace(/\$Word\$/g, `[random Word]`)
-    s = s.replace(/\$WORD\$/g, `[random WORD]`)
-    return s
+    return s.replace(/\{\{\s*(\w+)\s*\}\}/g, `[$1]`)
   }
 
   App.get_random_string = (n) => {
@@ -331,6 +350,8 @@ module.exports = (App) => {
 
       counter += 1
     }
+
+    return ``
   }
 
   App.remove_multiple_empty_lines = (s, level = 1) => {
@@ -441,6 +462,10 @@ module.exports = (App) => {
   }
 
   App.get_random_user = (ctx) => {
+    if (!ctx.userlist.length) {
+      return `someone`
+    }
+
     return ctx.userlist[App.get_random_int(0, ctx.userlist.length - 1)]
   }
 
@@ -482,7 +507,8 @@ module.exports = (App) => {
 
   App.set_username = (ctx, uname) => {
     ctx.username = uname
-    ctx.greet_pattern = new RegExp(`^\\s*(hi|hello)\\s+${uname}\\s*$|^\\s*${uname}\\s+(hi|hello)\\s*$`, `i`)
+    let name = App.escape_regex(uname)
+    ctx.greet_pattern = new RegExp(`^\\s*(hi|hello)\\s+${name}\\s*$|^\\s*${name}\\s+(hi|hello)\\s*$`, `i`)
   }
 
   App.set_role = (ctx, rol) => {
@@ -490,17 +516,26 @@ module.exports = (App) => {
   }
 
   App.check_reminders = (ctx, uname) => {
-    if ((App.db.reminders[uname] === undefined) || (App.db.reminders[uname].length === 0)) {
-      return false
+    let low_uname = uname.toLowerCase()
+    let found = false
+
+    for (let key in App.db.reminders) {
+      if (key.toLowerCase() !== low_uname) {
+        continue
+      }
+
+      for (let reminder of App.db.reminders[key]) {
+        let s = `To: ${uname} - From: ${reminder.from}\n"${reminder.message}"`
+        App.send_message(ctx, s)
+        found = true
+      }
+
+      delete App.db.reminders[key]
     }
 
-    for (let reminder of App.db.reminders[uname]) {
-      let s = `To: ${uname} - From: ${reminder.from}\n"${reminder.message}"`
-      App.send_message(ctx, s)
+    if (found) {
+      App.save_file(`reminders.json`, App.db.reminders)
     }
-
-    App.db.reminders[uname] = []
-    App.save_file(`reminders.json`, App.db.reminders)
   }
 
   App.speeches = {
@@ -637,13 +672,15 @@ module.exports = (App) => {
       let full_path
 
       if (args.tmp) {
-        full_path = `/tmp/${args.tmp}`
+        // Never trust the name for directories
+        let name = App.i.path.basename(args.tmp).replace(/[^\w.-]/g, `_`)
+        full_path = App.i.path.join(App.i.os.tmpdir(), `huebot_${Date.now()}_${name}`)
       }
       else {
         full_path = App.i.path.join(App.files_path, args.path)
       }
 
-      let writer = await App.i.fs.createWriteStream(full_path)
+      let writer = App.i.fs.createWriteStream(full_path)
       response.data.pipe(writer)
 
       writer.on(`finish`, () => {
@@ -653,7 +690,8 @@ module.exports = (App) => {
       writer.on(`error`, args.on_error)
     }
     catch (err) {
-      App.log(err)
+      App.log(err.message, `error`)
+      args.on_error(err)
     }
   }
 

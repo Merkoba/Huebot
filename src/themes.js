@@ -35,9 +35,69 @@ module.exports = (App) => {
     }
   }
 
+  // Theme names are used as file names for backgrounds
+  App.valid_theme_name = (name) => {
+    return /^[\w-]+$/.test(name) && !(name in {})
+  }
+
+  App.find_theme_background = (name) => {
+    try {
+      for (let file of App.i.fs.readdirSync(App.backgrounds_path)) {
+        if (App.i.path.parse(file).name === name) {
+          return App.i.path.join(App.backgrounds_path, file)
+        }
+      }
+    }
+    catch (err) {
+      // No backgrounds dir
+    }
+
+    return ``
+  }
+
+  App.delete_theme_background = (name) => {
+    let file = App.find_theme_background(name)
+
+    if (file) {
+      try {
+        App.i.fs.unlinkSync(file)
+      }
+      catch (err) {
+        App.log(err.message, `error`)
+      }
+    }
+  }
+
+  // Build a full url for a room file reported by the server
+  App.room_file_url = (ctx, src, dir = ``) => {
+    if (App.is_url(src)) {
+      return src
+    }
+
+    let base = App.db.config.server_address.replace(/\/+$/, ``)
+    let parts = [base, `static/room`, encodeURIComponent(ctx.room_id)]
+
+    if (dir) {
+      parts.push(dir)
+    }
+
+    parts.push(src.replace(/^\/+/, ``))
+    return parts.join(`/`)
+  }
+
   App.add_theme = (ox) => {
     if (!ox.arg) {
       ox.arg = App.fill_word(App.db.themes)
+    }
+
+    if (!App.valid_theme_name(ox.arg)) {
+      App.process_feedback(ox.ctx, ox.data, `Theme names can only have letters, numbers, - and _`)
+      return false
+    }
+
+    if (!ox.ctx.background_color || !ox.ctx.text_color) {
+      App.process_feedback(ox.ctx, ox.data, `Room colors are not known yet.`)
+      return false
     }
 
     let obj = {}
@@ -45,9 +105,11 @@ module.exports = (App) => {
     obj.text_color = ox.ctx.text_color
     obj.background = ox.ctx.background
 
+    App.delete_theme_background(ox.arg)
+
     if (obj.background) {
-      let bg_path = `${App.db.config.server_address}/static/room/${ox.ctx.room_id}/${obj.background}`
-      let bg_ext = obj.background.split(`.`).pop()
+      let bg_path = App.room_file_url(ox.ctx, obj.background)
+      let bg_ext = App.i.path.extname(obj.background.split(/[?#]/)[0]).replace(/[^\w]/g, ``)
 
       if (bg_ext) {
         App.download({
@@ -84,12 +146,13 @@ module.exports = (App) => {
       return false
     }
 
-    if (App.db.themes[ox.arg] === undefined) {
+    if (!Object.hasOwn(App.db.themes, ox.arg)) {
       App.process_feedback(ox.ctx, ox.data, `Theme "${ox.arg}" doesn't exist.`)
       return false
     }
 
     delete App.db.themes[ox.arg]
+    App.delete_theme_background(ox.arg)
 
     App.save_file(`themes.json`, App.db.themes, () => {
       App.process_feedback(ox.ctx, ox.data, `Theme "${ox.arg}" successfully removed.`, true)
@@ -106,28 +169,48 @@ module.exports = (App) => {
       return false
     }
 
-    if (App.db.themes[old_name] === undefined) {
+    if (!Object.hasOwn(App.db.themes, old_name)) {
       App.process_feedback(ox.ctx, ox.data, `Theme "${old_name}" doesn't exist.`)
       return false
     }
 
-    try {
-      App.db.themes[new_name] = App.db.themes[old_name]
-
-      delete App.db.themes[old_name]
-
-      App.save_file(`themes.json`, App.db.themes, (err) => {
-        App.process_feedback(ox.ctx, ox.data, `Theme "${old_name}" successfully renamed to "${new_name}".`, true)
-      })
-    }
-    catch (err) {
-      App.process_feedback(ox.ctx, ox.data, `Can't rename that theme.`)
+    if (!App.valid_theme_name(new_name)) {
+      App.process_feedback(ox.ctx, ox.data, `Theme names can only have letters, numbers, - and _`)
       return false
     }
+
+    if (App.db.themes[new_name] !== undefined) {
+      App.process_feedback(ox.ctx, ox.data, `Theme "${new_name}" already exists.`)
+      return false
+    }
+
+    App.db.themes[new_name] = App.db.themes[old_name]
+    delete App.db.themes[old_name]
+
+    let bg = App.find_theme_background(old_name)
+
+    if (bg) {
+      try {
+        let ext = App.i.path.extname(bg)
+        App.i.fs.renameSync(bg, App.i.path.join(App.backgrounds_path, `${new_name}${ext}`))
+      }
+      catch (err) {
+        App.log(err.message, `error`)
+      }
+    }
+
+    if (App.last_theme === old_name) {
+      App.last_theme = new_name
+    }
+
+    App.save_file(`themes.json`, App.db.themes, () => {
+      App.process_feedback(ox.ctx, ox.data, `Theme "${old_name}" successfully renamed to "${new_name}".`, true)
+    })
   }
 
   App.apply_theme = (ox) => {
     if (!App.is_admin_or_op(ox.ctx.role)) {
+      App.process_feedback(ox.ctx, ox.data, `I need to be an op or admin to change the theme.`)
       return false
     }
 
@@ -137,7 +220,7 @@ module.exports = (App) => {
     }
 
     let key = ox.arg
-    let obj = App.db.themes[key]
+    let obj = Object.hasOwn(App.db.themes, key) ? App.db.themes[key] : undefined
 
     if (obj) {
       App.apply_theme_obj(ox.ctx, key, obj)
@@ -148,6 +231,10 @@ module.exports = (App) => {
   }
 
   App.apply_theme_obj = (ctx, key, obj) => {
+    if (!obj || !obj.background_color || !obj.text_color) {
+      return
+    }
+
     App.last_theme = key
     obj.background_color = App.no_space(obj.background_color)
     obj.text_color = App.no_space(obj.text_color)
@@ -184,27 +271,13 @@ module.exports = (App) => {
       })
     }
 
-    try {
-      let files = App.i.fs.readdirSync(App.backgrounds_path)
-      let found = false
+    let bg_path = App.find_theme_background(key)
 
-      for (let file of files) {
-        let name = file.split(`.`)[0]
-
-        if (name === key) {
-          let bg_path = App.i.path.join(App.backgrounds_path, file)
-          App.upload_background(ctx, bg_path)
-          found = true
-          break
-        }
-      }
-
-      if (!found) {
-        App.clear_background(ctx)
-      }
+    if (bg_path) {
+      App.upload_background(ctx, bg_path)
     }
-    catch (err) {
-      // No backgrounds
+    else {
+      App.clear_background(ctx)
     }
   }
 
@@ -220,7 +293,7 @@ module.exports = (App) => {
       filter: ox.arg,
       append: `,`,
       sort_mode,
-      whisperify: `${App.prefix}theme `,
+      whisperify: `${App.prefix}themes `,
     })
 
     if (!s) {
@@ -235,7 +308,12 @@ module.exports = (App) => {
       return false
     }
 
+    for (let name in App.db.themes) {
+      App.delete_theme_background(name)
+    }
+
     App.db.themes = {}
+    App.last_theme = ``
 
     App.save_file(`themes.json`, App.db.themes, () => {
       App.process_feedback(ox.ctx, ox.data, `Themes list successfully cleared.`, true)
@@ -261,6 +339,8 @@ module.exports = (App) => {
 
   // Change theme every x minutes
   App.start_auto_theme_interval = () => {
+    clearInterval(App.auto_theme_interval)
+
     if (!App.db.config.auto_theme || !App.db.config.auto_theme_delay) {
       return
     }
@@ -272,8 +352,6 @@ module.exports = (App) => {
       App.log(`Auto theme delay is not a number`)
       return
     }
-
-    clearInterval(App.auto_theme_interval)
 
     App.auto_theme_interval = setInterval(() => {
       if (Object.keys(App.connected_rooms).length === 0) {
@@ -306,13 +384,18 @@ module.exports = (App) => {
       return
     }
 
-    let path = `${App.db.config.server_address}/static/room/${ox.ctx.room_id}/image/${image}`
+    if (!App.is_admin_or_op(ox.ctx.role)) {
+      App.process_feedback(ox.ctx, ox.data, `I need to be an op or admin to change the background.`)
+      return
+    }
+
+    let url = App.room_file_url(ox.ctx, image, `image`)
 
     App.download({
-      url: path,
-      tmp: image,
+      url,
+      tmp: image.split(/[?#]/)[0],
       on_finish: (path) => {
-        App.upload_background(ox.ctx, path)
+        App.upload_background(ox.ctx, path, true)
       },
       on_error: (err) => {
         App.log(err)

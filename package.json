@@ -1,23 +1,33 @@
 {
 	"name": "huebot",
-	"version": "0.0.1",
+	"version": "0.1.0",
+	"description": "Companion bot for the Hue chat server",
+	"license": "GPL-3.0-or-later",
 	"private": true,
+	"main": "src/huebot.js",
+	"engines": {
+		"node": ">=18"
+	},
 	"scripts": {
-		"lint":	"eslint --cache -c eslint.config.mjs",
+		"start": "node src/huebot.js",
+		"lint": "eslint --cache -c eslint.config.mjs",
 		"fix": "eslint --fix -c eslint.config.mjs"
 	},
 	"dependencies": {
-		"cheerio": "~1.0.0-rc.10",
-		"express": "~4.17.1",
-		"mathjs": "~6.0.2",
-		"node-fetch": "~2.6.1",
+		"axios": "^1.22.0",
+		"cheerio": "^1.2.0",
+		"express": "^4.21.2",
+		"mathjs": "^15.3.0",
+		"node-fetch": "^2.7.0",
+		"openai": "^4.104.0",
 		"random-sentence": "~1.0.4",
-		"rss-parser": "~3.12.0",
+		"rss-parser": "^3.13.0",
 		"sentencer": "~0.2.1",
-		"socket.io-client": "~4.4.1",
-    	"openai": "~4.77.0",
-		"eslint": "~9.17.0",
-		"globals": "~15.9.0",
-		"axios": "~1.7.9"
+		"socket.io-client": "^4.8.4"
+	},
+	"devDependencies": {
+		"@eslint/js": "^9.17.0",
+		"eslint": "^9.17.0",
+		"globals": "^15.9.0"
 	}
 }

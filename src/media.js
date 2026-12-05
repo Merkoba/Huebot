@@ -3,7 +3,7 @@ module.exports = (App) => {
     let tv_done = false
     let image_done = false
 
-    for (let m of data.log_messages.slice(0).reverse()) {
+    for (let m of (data.log_messages || []).slice(0).reverse()) {
       if (!tv_done && (m.type === `tv`)) {
         App.set_tv_source(ctx, m.data.source)
         tv_done = true

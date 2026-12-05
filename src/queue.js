@@ -22,6 +22,10 @@ module.exports = (App) => {
       App.next_in_queue(ox)
     }
     else if (args[1] === `clear`) {
+      if (!App.is_admin(ox.data.username)) {
+        return false
+      }
+
       App.clear_queue(ox)
     }
     else if (args[1] === `size`) {
@@ -31,7 +35,10 @@ module.exports = (App) => {
       App.list_queue(ox)
     }
     else if (args[1] === `help`) {
-      App.process_feedback(ox.ctx, ox.data, `${App.prefix}${ox.cmd} url or next, size, list, clear`)
+      App.process_feedback(ox.ctx, ox.data, `${App.prefix}${ox.cmd} [tv|image] url or next, size, list, clear`)
+    }
+    else if (!args[1]) {
+      App.process_feedback(ox.ctx, ox.data, `Correct format is --> ${App.prefix}${ox.cmd} [tv|image] url`)
     }
     else {
       App.add_to_queue(ox)
@@ -41,8 +48,15 @@ module.exports = (App) => {
   App.list_queue = (ox) => {
     let args = ox.arg.split(` `)
     let queue = App.db.queue[args[0]]
-    let list = queue.slice(0, 5).map(x => x.url).join(`\n`)
-    App.process_feedback(ox.ctx, ox.data, `${App.get_media_name(args[0])} queue:\n${list}`)
+    let name = App.get_media_name(args[0])
+
+    if (queue.length === 0) {
+      App.process_feedback(ox.ctx, ox.data, `${name} queue is empty.`)
+      return
+    }
+
+    let list = queue.slice(0, 5).map(x => App.safe_replacements(x.url)).join(`\n`)
+    App.process_feedback(ox.ctx, ox.data, `${name} queue:\n${list}`)
   }
 
   App.remove_queue_item = (ox) => {
@@ -52,6 +66,8 @@ module.exports = (App) => {
       if (args[2]) {
         App.delete_message(ox.ctx, args[2])
       }
+
+      App.save_file(`queue.json`, App.db.queue)
     }
     else {
       App.process_feedback(ox.ctx, ox.data, `This was already played or removed.`)
@@ -132,14 +148,16 @@ module.exports = (App) => {
   App.add_to_queue = (ox) => {
     let args = ox.arg.split(` `)
 
-    if (App.db.queue[args[0]].includes(args[1])) {
+    let url = args.slice(1).join(` `)
+
+    if (App.db.queue[args[0]].some(x => x.url === url)) {
       App.process_feedback(ox.ctx, ox.data, `That item is already in the ${args[0]} queue.`)
       return false
     }
 
     let obj = {}
     obj.kind = args[0]
-    obj.url = args.slice(1).join(` `)
+    obj.url = url
     obj.date = Date.now()
     obj.id = `${obj.kind}_${obj.date}_${App.get_random_string(4)}`
     obj.username = ox.data.username
@@ -154,6 +172,10 @@ module.exports = (App) => {
   }
 
   App.get_q_item = (id, op = `normal`) => {
+    if (!id) {
+      return false
+    }
+
     let media = id.split(`_`)[0]
 
     if (!App.check_if_media(media)) {

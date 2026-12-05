@@ -59,7 +59,7 @@ module.exports = (App) => {
     App.log(`OpenRouter started`)
   }
 
-  App.get_ai_client = (channel) => {
+  App.get_ai_client = () => {
     let model = App.db.config.model
 
     if (App.is_gpt(model)) {
@@ -86,6 +86,8 @@ module.exports = (App) => {
 
       return App.openrouter_client
     }
+
+    App.log(`Unknown model provider: ${model}`)
   }
 
   App.ask_ai = async (ox) => {
@@ -172,8 +174,8 @@ module.exports = (App) => {
         messages,
       })
 
-      if (ans && ans.choices) {
-        let text = ans.choices[0].message.content.trim()
+      if (ans && ans.choices && ans.choices[0]) {
+        let text = (ans.choices[0].message.content || ``).trim()
 
         if (text) {
           App.process_feedback(ox.ctx, ox.data, text)
@@ -192,12 +194,12 @@ module.exports = (App) => {
           App.ai_context = App.ai_context.slice(-App.db.config.context)
         }
       }
-
-      App.ai_working = false
     }
     catch (err) {
       App.log(`AI chat error`, `error`)
       App.log(err.message, `error`)
+    }
+    finally {
       App.ai_working = false
     }
   }
@@ -227,10 +229,7 @@ module.exports = (App) => {
       }
 
       App.log(`Generating Image`)
-      let messages = []
       let prompt = ox.arg.trim()
-      messages.push({role: `system`, content: `Respond in 100 words or less`})
-      messages.push({role: `user`, content: prompt})
 
       let model = `dall-e-3`
       let size = `1024x1024`
@@ -254,11 +253,12 @@ module.exports = (App) => {
           })
         }
       }
-
-      App.ai_working = false
     }
     catch (err) {
       App.log(`AI image error`, `error`)
+      App.log(err.message, `error`)
+    }
+    finally {
       App.ai_working = false
     }
   }

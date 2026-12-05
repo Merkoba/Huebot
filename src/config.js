@@ -11,7 +11,7 @@ module.exports = (App) => {
     }
 
     if (config_changed) {
-      App.i.fs.writeFileSync(`${App.configs_path}${App.config_name}.json`, JSON.stringify(App.db.config, `utf-8`, 4))
+      App.i.fs.writeFileSync(`${App.configs_path}${App.config_name}.json`, JSON.stringify(App.db.config, null, 4))
     }
   }
 
@@ -50,9 +50,9 @@ module.exports = (App) => {
       })
     }
 
-    let value = args.value.trim()
+    let value = (args.value || ``).trim()
 
-    if ((value === undefined) || (value === ``)) {
+    if (value === ``) {
       let value = App.db.config[args.key]
       let svalue = App.config_svalue(args, value)
       App.process_feedback(args.ox.ctx, args.ox.data, `${args.name}: ${svalue}`)
@@ -65,7 +65,7 @@ module.exports = (App) => {
     }
 
     if (args.type === `int`) {
-      value = parseInt(args.ox.arg)
+      value = parseInt(value)
 
       if (isNaN(value)) {
         let message = `${args.name} must be a number.`

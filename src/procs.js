@@ -15,6 +15,9 @@ module.exports = (App) => {
       if (json.extract) {
         App.process_feedback(ox.ctx, ox.data, json.extract)
       }
+      else {
+        App.process_feedback(ox.ctx, ox.data, `Nothing found.`)
+      }
     }
     catch (err) {
       App.log(err.message, `error`)
@@ -29,7 +32,7 @@ module.exports = (App) => {
       board = boards[App.get_random_int(0, boards.length - 1)]
     }
     else {
-      board = ox.arg.replace(`/`, ``).trim()
+      board = ox.arg.replace(/[^a-z0-9]/gi, ``).toLowerCase()
     }
 
     if (!board) {
@@ -42,7 +45,7 @@ module.exports = (App) => {
     try {
       let ans = await App.i.fetch(query)
       let json = await ans.json()
-      let threads = json[`0`].threads
+      let threads = json[0].threads
       let id = threads[App.get_random_int(0, threads.length - 1)].no
       let query2 = `https://a.4cdn.org/${board}/thread/${id}.json`
 
@@ -200,14 +203,14 @@ module.exports = (App) => {
 
   App.do_calculation = (ox) => {
     if (!ox.arg) {
-      App.process_feedback(ox.ctx, ox.data, `Correct format is --> ${App.prefix}${ox.cmd} [javascript math operation]`)
+      App.process_feedback(ox.ctx, ox.data, `Correct format is --> ${App.prefix}${ox.cmd} [math expression]`)
       return false
     }
 
     let r
 
     try {
-      r = App.math.round(App.math.evaluate(ox.arg), 3).toString()
+      r = App.math.round(App.math_evaluate(ox.arg), 3).toString()
     }
     catch (err) {
       r = `Error`
@@ -223,11 +226,12 @@ module.exports = (App) => {
     }
 
     let split = ox.arg.split(`d`)
-    let times = split[0]
-    let max = split[1]
+    let times = parseInt(split[0])
+    let max = parseInt(split[1])
     let results = []
 
-    if ((times > 10) || (max > 1000)) {
+    if ((times < 1) || (times > 10) || (max < 1) || (max > 1000)) {
+      App.process_feedback(ox.ctx, ox.data, `Use 1-10 rolls of a 1-1000 sided die.`)
       return false
     }
 
@@ -263,8 +267,16 @@ module.exports = (App) => {
     App.webserver = App.i.express()
 
     App.webserver.get(`/show_message`, (req, res) => {
-      if (req.query.message) {
+      let token = App.db.config.webserver_token
+
+      if (token && (req.query.token !== token)) {
+        res.status(403).send(`forbidden`)
+        return
+      }
+
+      if (typeof req.query.message === `string`) {
         let text = req.query.message.trim()
+
         if (text) {
           App.send_message_all_rooms(text)
         }
@@ -274,9 +286,10 @@ module.exports = (App) => {
     })
 
     let port = App.db.config.webserver_port
+    let host = App.db.config.webserver_host
 
-    App.webserver.listen(port, () => {
-      App.log(`Web server started on port ${port}`)
+    App.webserver.listen(port, host, () => {
+      App.log(`Web server started on ${host}:${port}`)
     })
   }
 
@@ -287,6 +300,11 @@ module.exports = (App) => {
     try {
       let res = await App.i.fetch(query)
       let json = await res.json()
+
+      if (!json.name) {
+        return
+      }
+
       let src = `https://harambe.merkoba.com/post/${json.name}`
       let type
 

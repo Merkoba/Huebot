@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
 export NODE_OPTIONS="--no-warnings"
-
-# Only check files that have changed recently
-last_tag=$(git describe --tags --abbrev=0)
-
-# Pick one
-# files=$(git diff --name-only $last_tag HEAD -- '*.js')
-files=$(git ls-files -- "*.js")
-files=$(echo $files | tr " " "\n" | grep -v ".bundle." | tr "\n" " ")
-files=$(echo $files | tr " " "\n" | grep -v "/libs/" | tr "\n" " ")
-
-if [ -n "$files" ]; then
-  npm run --silent lint $files
-fi
+cd "$(dirname "$0")/.." || exit 1
+npm run --silent lint -- $(git ls-files -- "*.js")

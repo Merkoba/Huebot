@@ -21,6 +21,15 @@ module.exports = (App) => {
       ox.arg = ``
       App.clear_admins(ox)
     }
+    else {
+      // Anything else is a filter for the list
+      App.list_admins(ox)
+    }
+  }
+
+  App.find_admin_index = (uname) => {
+    let low_uname = uname.toLowerCase()
+    return App.db.permissions.admins.findIndex(x => x.toLowerCase() === low_uname)
   }
 
   App.add_admin = (ox) => {
@@ -37,12 +46,15 @@ module.exports = (App) => {
       return false
     }
 
-    if (!App.db.permissions.admins.includes(ox.arg)) {
+    if (App.find_admin_index(ox.arg) === -1) {
       App.db.permissions.admins.push(ox.arg)
 
-      App.save_file(`permissions.json`, App.db.permissions, (err) => {
+      App.save_file(`permissions.json`, App.db.permissions, () => {
         App.process_feedback(ox.ctx, ox.data, `Username "${ox.arg}" was successfully added as an admin.`, true)
       })
+    }
+    else {
+      App.process_feedback(ox.ctx, ox.data, `"${ox.arg}" is already an admin.`)
     }
   }
 
@@ -60,16 +72,11 @@ module.exports = (App) => {
       return false
     }
 
-    if (App.db.permissions.admins.includes(ox.arg)) {
-      for (let i = 0; i < App.db.permissions.admins.length; i++) {
-        let admin = App.db.permissions.admins[i]
+    if (App.find_admin_index(ox.arg) !== -1) {
+      let low_uname = ox.arg.toLowerCase()
+      App.db.permissions.admins = App.db.permissions.admins.filter(x => x.toLowerCase() !== low_uname)
 
-        if (admin === ox.arg) {
-          App.db.permissions.admins.splice(i, 1)
-        }
-      }
-
-      App.save_file(`permissions.json`, App.db.permissions, (err) => {
+      App.save_file(`permissions.json`, App.db.permissions, () => {
         App.process_feedback(ox.ctx, ox.data, `Username "${ox.arg}" was successfully removed as an admin.`, true)
       })
     }
